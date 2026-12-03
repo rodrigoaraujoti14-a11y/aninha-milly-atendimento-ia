@@ -1,7 +1,7 @@
 import { timingSafeEqual, createHash } from 'node:crypto';
 const SITE='https://aninha-milly-atendimento-ia.vercel.app';
 const digest=v=>createHash('sha256').update(v).digest();
-const name='aninha_milly_confirmacao_retirada_teste';
+const templates=Object.freeze({retirada:{name:'aninha_milly_confirmacao_retirada_teste',text:'Sua encomenda de número {{1}} está pronta para retirada na loja. Obrigada pela preferência!',example:['1234']},encomenda:{name:'aninha_milly_confirmacao_encomenda_teste',text:'Sua encomenda de número {{1}} foi confirmada. A retirada está prevista para {{2}}. Obrigada pela preferência!',example:['1234','05/12/2026 às 15h']}});
 const reply=(res,status,data)=>res.status(status).json(data);
 export default async function handler(req,res){
   res.setHeader('Cache-Control','no-store');
@@ -34,12 +34,15 @@ export default async function handler(req,res){
       return reply(res,200,{accepted:!!data.messages?.[0]?.id,id:data.messages?.[0]?.id||null,status:data.messages?.[0]?.message_status||'recebido pela API',note:'Aceitação pela API não comprova entrega. Confira no WhatsApp do destinatário.'});
     }
     if(body.action==='template'){
+      const kind=body.templateVariant??'retirada';
+      if(kind!=='retirada'&&kind!=='encomenda')return reply(res,400,{error:'Modelo inválido.'});
+      const {name,text,example}=templates[kind];
       if(body.confirm!==true)return reply(res,400,{error:'Confirme a criação na conta de teste.'});
       const existing=await graph(waba+'/message_templates?name='+name+'&fields=id,name,status,category&limit=20');
       const found=existing.data?.find(x=>x.name===name);
-      if(found)return reply(res,200,{created:false,existing:true,id:found.id,status:found.status,category:found.category});
-      const data=await graph(waba+'/message_templates',{name,language:'pt_BR',category:'UTILITY',components:[{type:'BODY',text:'Sua encomenda de número {{1}} está pronta para retirada na loja. Obrigada pela preferência!',example:{body_text:[['1234']]}}]});
-      return reply(res,200,{created:!!data.id,id:data.id||null,status:data.status||'solicitado',category:data.category||'UTILITY',note:'A aprovação do modelo depende da Meta.'});
+      if(found)return reply(res,200,{name,created:false,existing:true,id:found.id,status:found.status,category:found.category});
+      const data=await graph(waba+'/message_templates',{name,language:'pt_BR',category:'UTILITY',components:[{type:'BODY',text,example:{body_text:[example]}}]});
+      return reply(res,200,{name,created:!!data.id,id:data.id||null,status:data.status||'solicitado',category:data.category||'UTILITY',note:'A aprovação do modelo depende da Meta.'});
     }
     return reply(res,400,{error:'Ação inválida.'});
   }catch(e){return reply(res,502,{error:e.meta?'A Meta recusou a operação. Confira o código de erro.':'Não foi possível consultar a Meta.',...(e.meta?{meta:e.meta}:{})})}
