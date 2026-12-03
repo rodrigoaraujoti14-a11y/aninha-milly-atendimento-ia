@@ -1,3 +1,4 @@
+
 {
   "name": "aninha-milly-atendimento-ia",
   "main": "cloudflare-worker.mjs",
@@ -7,6 +8,10 @@
   ],
   "workers_dev": true,
   "preview_urls": false,
+  "keep_vars": true,
+  "vars": {
+    "AM_AI_ENABLED": "true"
+  },
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
