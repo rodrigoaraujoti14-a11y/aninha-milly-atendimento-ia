@@ -57,6 +57,38 @@ async function whatsappWebhook(request,env,url){
  return webhookText('TEST ONLY - discarded');
 }
 
+
+async function whatsappDiagnostic(request,env,url){
+ if(request.method!=='POST')return json({error:'Método não permitido.'},405,{Allow:'POST'});
+ if(url.origin!==ORIGIN||request.headers.get('origin')!==ORIGIN||request.headers.get('x-am-auth')!=='supabase')return json({error:'Origem não autorizada.'},403);
+ const authorization=request.headers.get('authorization')||'';
+ if(!/^Bearer [A-Za-z0-9._-]{20,5000}$/.test(authorization))return json({error:'Sessão inválida.'},401);
+ const base='https://xecjkdpgrdfmgwvseyat.supabase.co';
+ const headers={apikey:'sb_publishable_88jhb7kZXlCO-Qb9r8hnAw_-fTtyv5p',Authorization:authorization};
+ try{
+  const [u,t]=await Promise.all([fetch(base+'/auth/v1/user',{headers,redirect:'manual',signal:AbortSignal.timeout(5000)}),fetch(base+'/rest/v1/equipe?select=ativo,papel',{headers,redirect:'manual',signal:AbortSignal.timeout(5000)})]);
+  if(!u.ok||!t.ok)return json({error:'Sessão inválida ou sem acesso.'},401);
+  const user=await u.json(),members=await t.json();
+  // AAL is read only after the same signed token is validated by Supabase.
+  const part=authorization.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+  const claims=JSON.parse(atob(part.padEnd(Math.ceil(part.length/4)*4,'=')));
+  if(!user.id||user.id!==claims.sub||claims.aal!=='aal2'||members.length!==1||members[0].ativo!==true||members[0].papel!=='administrador')return json({error:'Entre como administrador com verificação em duas etapas.'},403);
+ }catch{return json({error:'Não foi possível validar a sessão.'},503)}
+ const access=env.AM_WA_ACCESS_TOKEN,waba=env.AM_WA_TEST_WABA_ID,phone=env.AM_WA_TEST_PHONE_ID;
+ if(typeof access!=='string'||access.length<32||access.length>4096||!idOK(waba)||!idOK(phone))return json({error:'Confira o token e os identificadores de teste na Cloudflare.'},503);
+ // Read-only, fixed host, fixed test IDs. No caller-supplied Graph paths.
+ const graph='https://graph.facebook.com/v27.0/';
+ async function get(path){
+  try{const res=await fetch(graph+path,{headers:{Authorization:'Bearer '+access},redirect:'manual',signal:AbortSignal.timeout(10000)});
+   const data=await res.json().catch(()=>({}));return {ok:res.ok&&!data.error,status:res.status,code:Number.isInteger(data.error?.code)?data.error.code:null,subcode:Number.isInteger(data.error?.error_subcode)?data.error.error_subcode:null,data};
+  }catch{return {ok:false,status:0,code:null,subcode:null,data:{}}}
+ }
+ const [a,b,c]=await Promise.all([get(waba+'?fields=id'),get(phone+'?fields=id'),get(waba+'/phone_numbers?fields=id&limit=100')]);
+ const account=a.ok&&a.data.id===waba,number=b.ok&&b.data.id===phone,linked=c.ok&&Array.isArray(c.data.data)&&c.data.data.some(x=>x.id===phone);
+ const publicCheck=(r,ok)=>({ok,http:r.status,code:r.code,subcode:r.subcode});
+ return json({account:publicCheck(a,account),number:publicCheck(b,number),linked:publicCheck(c,linked),verified:account&&number&&linked,automatic:false,mode:'read-only'});
+}
+
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname;
  if(path==='/api/atendimento-ia'){
@@ -69,6 +101,7 @@ export default {async fetch(request,env){
   const res={setHeader(k,v){headers[k]=v},status(n){status=n;return this},json(data){response=json(data,status,headers);return response}};
   try{await handleAtendimento({method:request.method,headers:Object.fromEntries(request.headers),body},res,{AI_GATEWAY_API_KEY:env.AI_GATEWAY_API_KEY,AM_AI_ENABLED:env.AM_AI_ENABLED},ORIGIN);return response||json({error:'Resposta da IA indisponível.'},502)}catch{return json({error:'Erro interno ao consultar IA.'},500)}
  }
+ if(path==='/api/whatsapp-diagnostic')return whatsappDiagnostic(request,env,url);
  if(path==='/api/whatsapp-webhook'){try{return await whatsappWebhook(request,env,url)}catch{return webhookText('Webhook unavailable',503)}}
  if(path==='/api/whatsapp-test')return json({error:'Teste de WhatsApp não habilitado na Cloudflare.'},503);
  if(path.startsWith('/api/'))return json({error:'Rota não encontrada.'},404);
