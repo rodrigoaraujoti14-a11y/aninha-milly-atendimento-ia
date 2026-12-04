@@ -1,4 +1,3 @@
-
 {
   "name": "aninha-milly-atendimento-ia",
   "main": "cloudflare-worker.mjs",
@@ -10,7 +9,11 @@
   "preview_urls": false,
   "keep_vars": true,
   "vars": {
-    "AM_AI_ENABLED": "true"
+    "AM_AI_ENABLED": "true",
+    "AM_WA_DRY_RUN_ENABLED": "false",
+    "AM_WA_TEST_PHONE_ID": "1322966294241786",
+    "AM_WA_TEST_WABA_ID": "1139836548951887",
+    "AM_WA_VERIFY_ENABLED": "true"
   },
   "assets": {
     "directory": ".",
